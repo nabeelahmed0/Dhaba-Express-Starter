@@ -18,16 +18,30 @@ from app.security import CurrentUser, authenticate, create_access_token, hash_pa
 router = APIRouter(prefix="/auth", tags=["auth"])
 
 
-# TODO Milestone 4: POST /auth/register   status_code 201, body UserCreate, returns UserPublic
-#   1. Username already saved? raise UsernameTaken()  (your handler in main.py makes it a 409)
-#   2. Save User(username=..., password_hash=hash_password(...)): add, commit, refresh
-#   3. return the user. The return type UserPublic removes the hash.
+@router.post("/register", status_code=status.HTTP_201_CREATED)
+def register(data: UserCreate, session: SessionDep) -> UserPublic:
+    existing = session.exec(select(User).where(User.username == data.username)).first()
+    if existing is not None:
+        raise UsernameTaken()
+    user = User(username=data.username, password_hash=hash_password(data.password))
+    session.add(user)
+    session.commit()
+    session.refresh(user)
+    return user
 
 
-# TODO Milestone 4: POST /auth/token   returns Token
-#   form: Annotated[OAuth2PasswordRequestForm, Depends()]   (form data, not JSON: OAuth2 says so)
-#   authenticate(...) gives None? HTTPException 401, detail "Incorrect username or password",
-#   headers={"WWW-Authenticate": "Bearer"}. Otherwise Token(access_token=create_access_token(...))
+@router.post("/token")
+def login(form: Annotated[OAuth2PasswordRequestForm, Depends()], session: SessionDep) -> Token:
+    user = authenticate(session, form.username, form.password)
+    if user is None:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Incorrect username or password",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    return Token(access_token=create_access_token(user.username))
 
 
-# TODO Milestone 4: GET /auth/me   returns UserPublic. One parameter: user: CurrentUser
+@router.get("/me")
+def read_me(user: CurrentUser) -> UserPublic:
+    return user
